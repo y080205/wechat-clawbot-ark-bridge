@@ -1,0 +1,8 @@
+wechat-ark-bridge
+Copyright 2026 杨思晨（Yang Sichen）, Food Science and Engineering, Inner Mongolia Minzu University
+
+This product includes a self-hosted WeChat-to-Ark bridge sample. Third-party Python
+dependencies retain their own copyright notices and license terms; see
+THIRD_PARTY_NOTICES.md for details.
+
+本产品包含一个自建的微信接入方舟模型桥接示例。第三方 Python 依赖保留各自的版权声明和许可证条款，详见 THIRD_PARTY_NOTICES.md。

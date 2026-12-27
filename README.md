@@ -1,4 +1,8 @@
-# wechat-ark-bridge
+# wechat-clawbot-ark-bridge
+
+![License](https://img.shields.io/badge/license-Apache--2.0-blue)
+![Python](https://img.shields.io/badge/python-3.11-blue)
+![Tests](https://img.shields.io/badge/tests-40%20passed-brightgreen)
 
 中文说明：把微信消息接入火山方舟（Ark / OpenAI 兼容协议）模型的自建桥接服务，并支持把消息转发到飞书自定义群机器人。
 
@@ -7,6 +11,41 @@ English: A self-hosted bridge that forwards WeChat messages to an Ark-compatible
 项目走微信官方 ClawBot / iLink 通道，不依赖个人号 hook、公众号或微信客服。账号、套餐和接口规则仍以微信与火山方舟最新条款为准。
 
 This project uses the official WeChat ClawBot / iLink channel. It does not rely on personal-account hooks, official accounts, or WeChat customer-service bots. Account, plan, and API rules remain subject to the latest WeChat and Volcengine Ark terms.
+
+## 项目定位 / Positioning
+
+这是一个**轻量、可读、可二次开发的 Python 自托管桥接示例**：
+
+This is a lightweight, readable, and hackable self-hosted Python bridge example:
+
+- 微信侧通过 ClawBot / iLink 长轮询收发消息。
+  The WeChat side uses ClawBot / iLink long polling to receive and send messages.
+- 模型侧直连 OpenAI 兼容协议，可接入 Ark / 火山方舟及其他兼容同一协议的模型服务。
+  The model side speaks the OpenAI-compatible protocol, so it can work with Ark / Volcengine and other compatible model providers.
+- 附加飞书群机器人转发、用量统计、健康探活、历史快照和邮件告警。
+  It also includes Feishu group relay, usage accounting, health probes, history snapshots, and email alerts.
+
+它不是大而全的 Bot 框架，也不提供 Web 管理后台、插件市场或多用户运营能力。
+
+It is not a full-featured Bot framework and does not ship a web admin panel, plugin marketplace, or multi-user operation console.
+
+## 适合谁 / Who This Is For
+
+- 想参考一个自托管微信 Bot 完整链路的人：登录、长轮询、上下文、模型调用、回复拆分、失败续传。
+  People who want a complete reference implementation of a self-hosted WeChat bot: login, long polling, context, model calls, reply splitting, and failure recovery.
+- 需要把 OpenAI 兼容模型接到微信，同时保留飞书转发和运行告警的个人用户。
+  Individual users who want to connect an OpenAI-compatible model to WeChat with Feishu relay and operational alerts.
+- 学习 Python 后端服务、持久化状态、HTTP 客户端和单元测试写法的学生或开发者。
+  Students or developers learning Python backend services, persisted state, HTTP clients, and unit testing.
+
+## 不适合谁 / Not For
+
+- 需要开箱即用、多用户运营、群管理和插件生态的团队。
+  Teams that need a ready-to-run multi-user bot, group management, and a plugin ecosystem.
+- 希望依赖个人号 hook、PC RPA 或微信客户端自动化的方案。
+  Projects relying on personal-account hooks, PC RPA, or WeChat client automation.
+- 把本项目直接作为生产客服系统使用，而不复核通道条款、账号权限和数据留存策略的人。
+  Anyone who treats this repository as a production customer-service system without reviewing channel terms, account permissions, and data-retention policy.
 
 ## 功能 / Features
 
@@ -33,6 +72,15 @@ This project uses the official WeChat ClawBot / iLink channel. It does not rely 
                                       ├──> Ark /chat/completions
                                       └──> Feishu custom group webhook
 ```
+
+## 与其他方案的区别 / How It Compares
+
+| 方案类型 | 代表项目 | 主要特点 | 本项目位置 |
+| --- | --- | --- | --- |
+| 综合 Bot 框架 / 平台 | CowAgent、AnyModelBot、nekro-agent、openilink-hub | 多通道、插件、管理后台和生态完整 | 本项目不拼广度，聚焦单链路轻量示例 |
+| Agent 通道桥 | CodexBridge、hermesclaw、Claude Code 微信通道、Muse 桥 | 通常绑定 Claude Code、Codex、DSH、Muse、OpenClaw 等 Agent 运行时 | 本项目直连 OpenAI/Ark 兼容模型，不绑定特定 Agent 客户端 |
+| iLink SDK / 推送 API | WeClawBot-API、weilink、weixin-bot-sdk | 提供协议层收发能力，不包含完整对话上下文、发件箱和告警 | 本项目提供从消息接入到回复续传、探活告警的完整链路 |
+| 老一代个人号 / RPA 方案 | wechaty、itchat、wxauto 等 | 依赖个人号协议或 PC 客户端自动化，账号风险更高 | 本项目走 ClawBot / iLink 官方长轮询，不做个人号 hook |
 
 ## 目录结构 / Directory
 
@@ -213,6 +261,26 @@ PYTHONPATH=. python -m pytest -q
 测试覆盖配置加载、iLink 鉴权、飞书签名、图片解密、上下文、发件箱、用量统计、续写和状态恢复等路径。
 
 Tests cover configuration loading, iLink authentication, Feishu signing, image decryption, context history, outbox, usage accounting, continuation, and state recovery.
+
+## Roadmap
+
+- 语音消息与文件消息接入。
+  Voice and file message support.
+- 多用户、多会话状态管理。
+  Multi-user and multi-session state management.
+- 轻量 Web 状态面板或只读监控页面。
+  A lightweight web status panel or read-only monitoring page.
+- Docker 镜像与一键部署示例。
+  Docker image and one-command deployment example.
+- 更多 OpenAI 兼容模型提供商的连接测试。
+  Compatibility tests with more OpenAI-compatible model providers.
+
+## 反馈与讨论 / Feedback
+
+- 部署问题、功能建议或缺陷报告请在 GitHub Issues 中提交。
+  Please use GitHub Issues for deployment questions, feature requests, and bug reports.
+- 提交 Issue 时请附上运行环境、复现步骤和脱敏后的日志；不要贴 API Key、token、Webhook、账号密码或聊天记录。
+  When opening an issue, include your runtime environment, reproduction steps, and redacted logs. Do not paste API keys, tokens, webhooks, passwords, or chat records.
 
 ## 作者 / Author
 

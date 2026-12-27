@@ -1,0 +1,31 @@
+[Unit]
+Description=WeChat ClawBot Bridge (iLink -> Ark / Feishu)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 生产环境建议替换为专用普通用户；路径按实际部署目录修改。
+User=root
+WorkingDirectory=/opt/wechat-ark-bridge
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/wechat-ark-bridge/.venv/bin/python cli.py run
+Restart=always
+RestartSec=5
+RestartPreventExitStatus=2
+StandardOutput=append:/opt/wechat-ark-bridge/data/bridge.log
+StandardError=append:/opt/wechat-ark-bridge/data/bridge.log
+
+# 只限制不必要的权限，不影响模型访问和 data/ 持久化。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

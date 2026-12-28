@@ -1,12 +1,27 @@
-"""配置加载：优先读环境变量，其次读项目根目录 .env。"""
+"""配置加载：优先级 覆盖文件 > 环境变量 > 项目根目录 .env。"""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from .store import read_json, write_json
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_STATE_DIR = ROOT / "data"
+
+# Web 控制台可通过覆盖文件修改的配置键白名单。
+# 不在清单内的键（如 STATE_DIR、PATH、部署路径）不允许从 Web 改写。
+WEB_OVERRIDE_KEYS = frozenset({
+    "ARK_API_KEY", "ARK_BASE_URL", "ARK_MODEL", "ARK_VISION_MODEL",
+    "ARK_TEMPERATURE", "ARK_THINKING", "ARK_THINKING_CHARS", "ARK_AFP_COEF",
+    "HISTORY_TURNS", "REPLY_MAX_CHARS", "REPLY_MAX_BUBBLES", "TIME_ZONE",
+    "USER_NICKNAME", "FEISHU_WEBHOOK", "FEISHU_SECRET", "FEISHU_PREFIX",
+    "ALLOW_USER_IDS",
+})
+
+# 覆盖文件落在状态目录，已被 .gitignore 排除，不进公开仓库。
+WEB_OVERRIDE_FILE = "web_overrides.json"
 
 
 class SettingsError(ValueError):
@@ -27,8 +42,7 @@ def load_dotenv(path: Path | None = None) -> None:
         os.environ.setdefault(key, value)
 
 
-def _bool(name: str, default: bool = False) -> bool:
-    raw = os.environ.get(name)
+def _bool(raw: str | None, default: bool = False) -> bool:
     if raw is None:
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
@@ -63,6 +77,15 @@ class Settings:
     time_zone: str
     mock: bool
     allow_users: tuple[str, ...]
+    web_host: str = "127.0.0.1"
+    web_port: int = 8080
+    web_user: str = "admin"
+    web_password: str = ""
+    # 设备上报接口（独立端口，令牌鉴权）与自签 TLS 证书路径。
+    report_token: str = ""
+    report_port: int = 8081
+    tls_cert: str = ""
+    tls_key: str = ""
 
 
 def _load_system_prompt(default: str) -> str:
@@ -112,6 +135,42 @@ def _number(
     return value
 
 
+def load_overrides(state_dir: Path) -> dict[str, str]:
+    """读取 Web 覆盖文件；只保留白名单键，值统一转成字符串。"""
+    raw = read_json(state_dir / WEB_OVERRIDE_FILE, {})
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(key): str(value)
+        for key, value in raw.items()
+        if str(key) in WEB_OVERRIDE_KEYS and value is not None
+    }
+
+
+def save_overrides(state_dir: Path, updates: dict[str, str]) -> dict[str, str]:
+    """把 Web 修改写入覆盖文件；空值表示移除该覆盖、回退到环境基线。"""
+    current = load_overrides(state_dir)
+    for key, value in updates.items():
+        if key not in WEB_OVERRIDE_KEYS:
+            continue
+        value = (value or "").strip()
+        if value == "":
+            current.pop(key, None)
+        else:
+            current[key] = value
+    write_json(state_dir / WEB_OVERRIDE_FILE, current)
+    return current
+
+
+def _effective_env(state_dir: Path) -> dict[str, str]:
+    """环境变量为基线，Web 覆盖文件中的非空值优先。"""
+    effective = dict(os.environ)
+    for key, value in load_overrides(state_dir).items():
+        if value != "":
+            effective[key] = value
+    return effective
+
+
 def get_settings() -> Settings:
     load_dotenv()
     errors: list[str] = []
@@ -120,41 +179,48 @@ def get_settings() -> Settings:
     if not state_dir.is_absolute():
         state_dir = ROOT / state_dir
     state_dir = state_dir.resolve()
+    env = _effective_env(state_dir)
     allow = tuple(
         item.strip()
-        for item in os.environ.get("ALLOW_USER_IDS", "").split(",")
+        for item in env.get("ALLOW_USER_IDS", "").split(",")
         if item.strip()
     )
 
     ark_temperature = _number(
-        errors, "ARK_TEMPERATURE", os.environ.get("ARK_TEMPERATURE"), 0.6, float, 0.0, 2.0
+        errors, "ARK_TEMPERATURE", env.get("ARK_TEMPERATURE"), 0.6, float, 0.0, 2.0
     )
     ark_thinking_chars = _number(
-        errors, "ARK_THINKING_CHARS", os.environ.get("ARK_THINKING_CHARS"), 200, int, 10, 2000
+        errors, "ARK_THINKING_CHARS", env.get("ARK_THINKING_CHARS"), 200, int, 10, 2000
     )
     ark_afp_coef = _number(
-        errors, "ARK_AFP_COEF", os.environ.get("ARK_AFP_COEF"), 2.0, float, 0.0, 10.0
+        errors, "ARK_AFP_COEF", env.get("ARK_AFP_COEF"), 2.0, float, 0.0, 10.0
     )
     history_turns = _number(
-        errors, "HISTORY_TURNS", os.environ.get("HISTORY_TURNS"), 6, int, 1, 20
+        errors, "HISTORY_TURNS", env.get("HISTORY_TURNS"), 6, int, 1, 20
     )
     reply_max_chars = _number(
-        errors, "REPLY_MAX_CHARS", os.environ.get("REPLY_MAX_CHARS"), 600, int, 100, 2000
+        errors, "REPLY_MAX_CHARS", env.get("REPLY_MAX_CHARS"), 600, int, 100, 2000
     )
     reply_max_bubbles = _number(
-        errors, "REPLY_MAX_BUBBLES", os.environ.get("REPLY_MAX_BUBBLES"), 3, int, 1, 10
+        errors, "REPLY_MAX_BUBBLES", env.get("REPLY_MAX_BUBBLES"), 3, int, 1, 10
     )
     poll_timeout = _number(
-        errors, "POLL_TIMEOUT", os.environ.get("POLL_TIMEOUT"), 35, int, 1, 120
+        errors, "POLL_TIMEOUT", env.get("POLL_TIMEOUT"), 35, int, 1, 120
     )
     api_timeout = _number(
-        errors, "API_TIMEOUT", os.environ.get("API_TIMEOUT"), 15, int, 1, 60
+        errors, "API_TIMEOUT", env.get("API_TIMEOUT"), 15, int, 1, 60
     )
     ark_timeout = _number(
-        errors, "ARK_TIMEOUT", os.environ.get("ARK_TIMEOUT"), 60.0, float, 5.0, 300.0
+        errors, "ARK_TIMEOUT", env.get("ARK_TIMEOUT"), 60.0, float, 5.0, 300.0
+    )
+    web_port = _number(
+        errors, "WEB_PORT", env.get("WEB_PORT"), 8080, int, 1, 65535
+    )
+    report_port = _number(
+        errors, "REPORT_PORT", env.get("REPORT_PORT"), 8081, int, 1, 65535
     )
 
-    thinking = os.environ.get("ARK_THINKING", "auto").strip().lower()
+    thinking = env.get("ARK_THINKING", "auto").strip().lower()
     if thinking not in {"auto", "on", "off", "true", "false", "0", "1", "enabled", "disabled"}:
         errors.append("ARK_THINKING 只能是 auto/on/off")
 
@@ -162,27 +228,27 @@ def get_settings() -> Settings:
         raise SettingsError("；".join(errors))
 
     return Settings(
-        ark_api_key=os.environ.get("ARK_API_KEY", "").strip(),
-        ark_base_url=os.environ.get(
+        ark_api_key=env.get("ARK_API_KEY", "").strip(),
+        ark_base_url=env.get(
             "ARK_BASE_URL", "https://ark.cn-beijing.volces.com/api/v3"
         ).rstrip("/"),
-        ark_model=os.environ.get("ARK_MODEL", "doubao-seed-2-2-turbo-261215").strip(),
+        ark_model=env.get("ARK_MODEL", "doubao-seed-2-2-turbo-261215").strip(),
         ark_vision_model=(
-            os.environ.get("ARK_VISION_MODEL", "").strip()
-            or os.environ.get("ARK_MODEL", "doubao-seed-2-2-turbo-261215").strip()
+            env.get("ARK_VISION_MODEL", "").strip()
+            or env.get("ARK_MODEL", "doubao-seed-2-2-turbo-261215").strip()
         ),
-        cdn_base=os.environ.get(
+        cdn_base=env.get(
             "WECHAT_CDN_BASE", "https://novac2c.cdn.weixin.qq.com/c2c"
         ).strip(),
         ark_system_prompt=_load_system_prompt(_DEFAULT_PROMPT),
-        user_nickname=os.environ.get("USER_NICKNAME", "用户").strip() or "用户",
+        user_nickname=env.get("USER_NICKNAME", "用户").strip() or "用户",
         ark_temperature=ark_temperature,
         ark_thinking=thinking,
         ark_thinking_chars=int(ark_thinking_chars),
         ark_afp_coef=ark_afp_coef,
-        feishu_webhook=os.environ.get("FEISHU_WEBHOOK", "").strip(),
-        feishu_secret=os.environ.get("FEISHU_SECRET", "").strip(),
-        feishu_prefix=os.environ.get("FEISHU_PREFIX", "/fs").strip() or "/fs",
+        feishu_webhook=env.get("FEISHU_WEBHOOK", "").strip(),
+        feishu_secret=env.get("FEISHU_SECRET", "").strip(),
+        feishu_prefix=env.get("FEISHU_PREFIX", "/fs").strip() or "/fs",
         state_dir=state_dir,
         history_turns=int(history_turns),
         reply_max_chars=int(reply_max_chars),
@@ -190,7 +256,15 @@ def get_settings() -> Settings:
         poll_timeout=int(poll_timeout),
         api_timeout=int(api_timeout),
         ark_timeout=ark_timeout,
-        time_zone=os.environ.get("TIME_ZONE", "Asia/Shanghai").strip() or "Asia/Shanghai",
-        mock=_bool("MOCK", False),
+        time_zone=env.get("TIME_ZONE", "Asia/Shanghai").strip() or "Asia/Shanghai",
+        mock=_bool(env.get("MOCK"), False),
         allow_users=allow,
+        web_host=os.environ.get("WEB_HOST", "127.0.0.1").strip() or "127.0.0.1",
+        web_port=int(web_port),
+        web_user=os.environ.get("WEB_USER", "admin").strip() or "admin",
+        web_password=os.environ.get("WEB_PASSWORD", "").strip(),
+        report_token=env.get("REPORT_TOKEN", "").strip(),
+        report_port=int(report_port),
+        tls_cert=env.get("TLS_CERT", "").strip(),
+        tls_key=env.get("TLS_KEY", "").strip(),
     )

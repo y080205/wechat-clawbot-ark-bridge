@@ -10,7 +10,7 @@ import time
 import httpx
 
 from . import media as media_mod
-from .config import Settings
+from .config import Settings, SettingsError, get_settings
 from .ilink import (
     MSG_TYPE_USER,
     TYPING_CANCEL,
@@ -36,6 +36,14 @@ def _sanitize_error(exc: Exception) -> str:
     return text[:300]
 
 
+def _reload_settings(current: Settings) -> Settings:
+    """每轮重读配置覆盖文件；配置非法时沿用当前值，不让主循环崩溃。"""
+    try:
+        return get_settings()
+    except SettingsError:
+        return current
+
+
 async def run(settings: Settings) -> None:
     account = load_account(settings.state_dir)
     if account is None:
@@ -52,8 +60,7 @@ async def run(settings: Settings) -> None:
     heartbeat_started = time.time()
     last_heartbeat = 0.0
     backoff = 1.0
-    allowed_users = tuple(settings.allow_users or ()) or (account.user_id,)
-    if not allowed_users:
+    if not (settings.allow_users or ()) and not account.user_id:
         raise SystemExit("ALLOW_USER_IDS 未配置，且 account.json 没有绑定用户 ID；为避免向陌生人应答，已拒绝启动")
 
     async with IlinkClient(account.token, account.base_url, settings.api_timeout) as client:
@@ -64,6 +71,11 @@ async def run(settings: Settings) -> None:
             log.warning("notifystart 失败（不影响收发）：%s", exc)
 
         while True:
+            # Web 覆盖文件改动后在下一轮生效；配置非法时沿用当前设置。
+            settings = _reload_settings(settings)
+            router.settings = settings
+            history.max_messages = max(2, settings.history_turns * 2)
+            allowed_users = tuple(settings.allow_users or ()) or (account.user_id,)
             _write_heartbeat(heartbeat_path, heartbeat_started, busy=True)
             # 重启后先续传上次未完成的回复，再拉取新消息。
             await _process_outbox(client, settings, router, history, dedupe, outbox, typing_tickets)

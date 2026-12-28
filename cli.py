@@ -12,6 +12,7 @@ from app.bot import run as run_bot
 from app.config import ROOT, SettingsError, get_settings
 from app.ilink import IlinkClient, IlinkError
 from app.store import Account, load_account, save_account
+from app.web import run_web
 
 log = logging.getLogger("wechat-bridge")
 
@@ -222,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
     p_say = sub.add_parser("say", help="主动给最后发消息的人推一条（复用 context_token）")
     p_say.add_argument("text", help="要发送的内容")
 
+    sub.add_parser("web", help="启动可操作 Web 控制台")
+
     args = parser.parse_args(argv)
     _setup_log(getattr(args, "verbose", False))
 
@@ -246,6 +249,14 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(do_models())
     if args.cmd == "say":
         return asyncio.run(do_say(args.text))
+    if args.cmd == "web":
+        try:
+            settings = get_settings()
+        except SettingsError as exc:
+            print(f"配置错误：{exc}")
+            return 2
+        run_web(settings)
+        return 0
     return 1
 
 

@@ -118,9 +118,17 @@ class ReplyOutbox:
         dead = read_json(self.deadletter_path, []) or []
         if not isinstance(dead, list):
             dead = []
+        # 保留可还原回发件箱的完整载荷，供后续重新投递；旧死信可能缺这些字段。
         dead.append({
             "key": key,
             "user_id": item.get("user_id", ""),
+            "context_token": item.get("context_token", ""),
+            "msg": item.get("msg"),
+            "prepared": item.get("prepared", False),
+            "bubbles": item.get("bubbles") or [],
+            "client_ids": item.get("client_ids", []),
+            "next_index": item.get("next_index", 0),
+            "history_turn": item.get("history_turn"),
             "attempts": item.get("attempts", 0),
             "last_error": item.get("last_error", ""),
             "bubbles_sent": item.get("next_index", 0),
@@ -132,3 +140,44 @@ class ReplyOutbox:
         write_json(self.deadletter_path, dead[-20:])
         self._items.pop(key, None)
         self._save()
+
+    def redeliver(self, key: str) -> dict[str, Any]:
+        """把指定死信条目还原回发件箱重新投递；返回死信里的用户掩码与气泡进度。
+
+        旧死信若已丢失 msg/bubbles 载荷，无法重投，抛 KeyError 由上层转成业务错误。
+        """
+        dead = read_json(self.deadletter_path, []) or []
+        if not isinstance(dead, list):
+            dead = []
+        idx = next((i for i, d in enumerate(dead) if isinstance(d, dict) and d.get("key") == key), -1)
+        if idx < 0:
+            raise KeyError(key)
+        item = dead[idx]
+        if not item.get("bubbles") and not item.get("msg"):
+            raise KeyError(f"载荷丢失: {key}")
+
+        now = time.time()
+        self._items[key] = {
+            "key": key,
+            "msg": item.get("msg"),
+            "user_id": item.get("user_id", ""),
+            "context_token": item.get("context_token", ""),
+            "prepared": bool(item.get("prepared")) and bool(item.get("bubbles")),
+            "bubbles": item.get("bubbles") or [],
+            "client_ids": item.get("client_ids", []),
+            "next_index": int(item.get("next_index", 0)),
+            "history_turn": item.get("history_turn"),
+            "attempts": 0,
+            "next_retry_at": 0.0,
+            "last_error": "",
+            "created_at": item.get("created_at", now),
+            "updated_at": now,
+        }
+        dead.pop(idx)
+        write_json(self.deadletter_path, dead)
+        self._save()
+        return {
+            "user_id": str(item.get("user_id", "")),
+            "bubbles_total": len(item.get("bubbles") or []),
+            "bubbles_sent": int(item.get("next_index", 0)),
+        }

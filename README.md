@@ -2,7 +2,7 @@
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Python](https://img.shields.io/badge/python-3.11-blue)
-![Tests](https://img.shields.io/badge/tests-40%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-48%20passed-brightgreen)
 
 中文说明：把微信消息接入火山方舟（Ark / OpenAI 兼容协议）模型的自建桥接服务，并支持把消息转发到飞书自定义群机器人。
 
@@ -25,9 +25,9 @@ This is a lightweight, readable, and hackable self-hosted Python bridge example:
 - 附加飞书群机器人转发、用量统计、健康探活、历史快照和邮件告警。
   It also includes Feishu group relay, usage accounting, health probes, history snapshots, and email alerts.
 
-它不是大而全的 Bot 框架，也不提供 Web 管理后台、插件市场或多用户运营能力。
+它不是大而全的 Bot 框架：内置一个带登录认证的可操作 Web 控制台，可查看状态、改运行参数、清理会话和做模型调试；但不提供插件市场、多用户运营或服务器级运维后台，也不在 Web 上展示聊天记录原文。
 
-It is not a full-featured Bot framework and does not ship a web admin panel, plugin marketplace, or multi-user operation console.
+It is not a full-featured Bot framework. It ships a login-protected web console for status, runtime settings, session cleanup, and model debugging; it has no plugin marketplace, no multi-user operation, no server-level admin, and does not expose raw chat history.
 
 ## 适合谁 / Who This Is For
 
@@ -59,6 +59,10 @@ It is not a full-featured Bot framework and does not ship a web admin panel, plu
   Outbox resume: replies are sent bubble by bubble with persisted progress; after a restart, unsent bubbles resume from the saved state.
 - 用量统计、历史快照、健康探活和邮件告警接口。
   Usage statistics, historical snapshots, health probes, and email alerts.
+- 内置带认证的 Web 控制台：概览、模型调试、配置覆盖、会话管理和系统操作，玻璃风单页界面。
+  Built-in login-protected web console: dashboard, model debug, config overrides, session management, and system actions in a glassmorphism single-page UI.
+- 配置写入独立覆盖文件，主循环每轮重载，改完即时生效；凭据只做掩码展示，不在页面回显明文。
+  Config writes to a separate override file reloaded by the main loop; credentials are masked and never shown in plaintext.
 - Termux 看护脚本与 systemd 服务模板。
   Termux keepalive scripts and a systemd service template.
 
@@ -95,12 +99,14 @@ app/
   store.py        # 账号、历史、游标、发件箱持久化 / Account, history, cursor, outbox storage
   outbox.py       # 待发送消息与气泡进度 / Pending replies and bubble progress
   usage.py        # 调用次数与 token 统计 / Call count and token accounting
+  web/            # Web 控制台：认证、覆盖配置、写操作与单页界面 / Console: auth, overrides, actions, SPA
   report_utils.py # 健康报告公共工具 / Shared health-report helpers
 deploy/
   wechat-bridge.service   # systemd 模板 / systemd template
   android/                # Termux 部署脚本与说明 / Termux scripts and docs
 prompts/persona.txt        # 示例人格提示词 / Example persona prompt
-tests/test_bridge.py       # 单元测试 / Unit tests
+tests/test_bridge.py       # 桥接单元测试 / Bridge unit tests
+tests/test_web.py          # 控制台登录鉴权、配置脱敏与写操作测试 / Console auth, redaction, and action tests
 health_report.py           # 整点微信健康报告 / Hourly WeChat health report
 probe_report.py            # 定时探活、快照与邮件告警 / Probe, snapshots, email alerts
 ```
@@ -161,6 +167,56 @@ See `deploy/android/README.md`. Termux is suitable for personal-device testing; 
 | `python cli.py status` | 查看绑定状态、模型和飞书配置 / Show binding, model, and Feishu configuration |
 | `python cli.py ping` | 测试 iLink 网关连通性 / Check iLink gateway reachability |
 | `python cli.py say "文本"` | 复用最近一条消息的 context_token 主动发一条 / Send one message with the latest context token |
+| `python cli.py web` | 启动可操作 Web 控制台 / Start the web control console |
+
+### Web 控制台 / Web Console
+
+控制台由 `python cli.py web` 启动，浏览器打开 `/`；未登录只显示登录页，登录后访问各 JSON API。概览页每 10 秒自动刷新。
+
+The console runs with `python cli.py web`. Open `/` in a browser; unauthenticated visitors see only the login page, and all JSON APIs require a valid session. The dashboard refreshes every 10 seconds.
+
+**登录认证 / Authentication**
+
+- 用 `WEB_USER`（默认 `admin`）和 `WEB_PASSWORD` 登录；会话是内存里的随机票据，通过 HttpOnly Cookie 传递，服务重启后需要重新登录。
+  Login with `WEB_USER` (default `admin`) and `WEB_PASSWORD`. The session is an in-memory random token carried by an HttpOnly cookie; it expires on restart.
+- **未设置 `WEB_PASSWORD` 时面板锁定**，无法登录。请务必设置强随机密码，不要留空。
+  The panel is locked when `WEB_PASSWORD` is empty. Always use a strong random password; do not leave it blank.
+
+**访问规则 / Access rules**
+
+- **默认只监听本机**（`WEB_HOST=127.0.0.1`），不对外暴露。
+  **Loopback only by default** (`WEB_HOST=127.0.0.1`); it is not reachable from outside the host.
+- 在云服务器上使用，推荐用 SSH 本地隧道把端口转发到本机，再访问 `http://127.0.0.1:8080/`：
+  On a cloud server, prefer an SSH local tunnel, then open `http://127.0.0.1:8080/`:
+
+  ```bash
+  ssh -L 8080:127.0.0.1:8080 <user>@<server>
+  ```
+
+- 确实需要公网访问时，再把 `WEB_HOST` 改为 `0.0.0.0`，并确认 `WEB_PASSWORD` 足够强；写操作面板一旦暴露，等同把 Bot 控制权交出。
+  If public access is genuinely required, set `WEB_HOST=0.0.0.0` and use a strong `WEB_PASSWORD`; an exposed write console is equivalent to handing over Bot control.
+
+**控制台能力 / What it can do**
+
+- 概览：绑定状态、心跳、用量、发件箱、死信。
+  Dashboard: binding, heartbeat, usage, outbox, dead letters.
+- 调试对话：在页面直接调用当前模型，不读取、不写入微信历史。
+  Debug chat: call the current model from the page without touching WeChat history.
+- 配置：修改模型、温度、思考开关、历史轮次、回复字数/气泡、昵称、时区、飞书前缀和白名单；保存到独立覆盖文件，主循环下一轮生效。
+  Config: edit model, temperature, thinking, history turns, reply limits, nickname, timezone, Feishu prefix, and allowlist; saved to an override file and applied next main-loop pass.
+- 会话：查看各会话轮次，清空指定用户上下文。
+  Sessions: list per-session turns and clear a given user's context.
+- 系统：测试 iLink 网关、推送飞书测试消息、复用最近 context_token 主动发一条、重置用量、清除死信、查看日志尾部。
+  System: test the iLink gateway, send a Feishu test message, proactively send one message with the latest context token, reset usage, clear dead letters, and tail logs.
+
+**安全边界 / Security boundaries**
+
+- API 不返回 API Key、bot/context token、飞书 webhook、SMTP 授权码、密码或完整账号标识；凭据在配置页只显示掩码，留空表示不修改。
+  The API never returns API keys, bot/context tokens, Feishu webhooks, SMTP codes, passwords, or full identifiers; secrets are masked in the config page, and a blank field means "leave unchanged".
+- 控制台不在 Web 上提供：查看聊天记录原文、SSH/系统运维、启停服务器、解绑删号。
+  The console does not expose: raw chat history, SSH/server administration, service restart, or account unbinding.
+- 敏感写操作会写入 `data/web_audit.jsonl` 审计日志（不含凭据和消息原文）。
+  Sensitive actions are recorded in `data/web_audit.jsonl` (no credentials or message content).
 
 ## 微信内用法 / In WeChat
 
@@ -190,6 +246,10 @@ See `deploy/android/README.md`. Termux is suitable for personal-device testing; 
 | `REPLY_MAX_BUBBLES` | 单次回复最多拆几条，默认 3 / Max bubbles per reply; default 3 |
 | `TIME_ZONE` | 注入模型回答的时区，默认 `Asia/Shanghai` / Time zone injected into model prompts |
 | `ALLOW_USER_IDS` | 用户白名单，逗号分隔；留空时回退绑定用户，再为空则拒绝启动 / Comma-separated allowlist; falls back to bound user |
+| `WEB_HOST` | 控制台监听地址，默认 `127.0.0.1`；要远程访问才改成 `0.0.0.0` / Console bind address; loopback by default |
+| `WEB_PORT` | 控制台端口，默认 `8080` / Console port; default 8080 |
+| `WEB_USER` | 控制台登录用户名，默认 `admin` / Console login username; default `admin` |
+| `WEB_PASSWORD` | 控制台登录密码；留空则面板锁定，无法登录 / Console password; empty locks the panel |
 | `MAIL_USER` / `MAIL_AUTH` / `MAIL_TO` | 邮件告警账号、SMTP 授权码和收件人 / Alert mailbox, SMTP authorization code, recipient |
 | `SMTP_HOST` / `SMTP_PORT` | SMTP 服务器与端口，默认示例主机需自行替换 / SMTP host and port; replace the example host |
 
@@ -268,8 +328,6 @@ Tests cover configuration loading, iLink authentication, Feishu signing, image d
   Voice and file message support.
 - 多用户、多会话状态管理。
   Multi-user and multi-session state management.
-- 轻量 Web 状态面板或只读监控页面。
-  A lightweight web status panel or read-only monitoring page.
 - Docker 镜像与一键部署示例。
   Docker image and one-command deployment example.
 - 更多 OpenAI 兼容模型提供商的连接测试。

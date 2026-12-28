@@ -3,4 +3,8 @@
     <color name="brand">#24658A</color>
     <color name="brand_light">#4D8EA6</color>
     <color name="background">#F2F6FA</color>
+    <color name="scan_green">#2EB872</color>
+    <color name="scan_line_light">#8CFFB8</color>
+    <color name="scan_mask">#99000000</color>
+    <color name="scan_text">#FFFFFF</color>
 </resources>

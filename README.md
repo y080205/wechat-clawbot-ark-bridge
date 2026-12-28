@@ -2,7 +2,7 @@
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Python](https://img.shields.io/badge/python-3.11-blue)
-![Tests](https://img.shields.io/badge/tests-48%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-59%20passed-brightgreen)
 
 中文说明：把微信消息接入火山方舟（Ark / OpenAI 兼容协议）模型的自建桥接服务，并支持把消息转发到飞书自定义群机器人。
 
@@ -104,6 +104,7 @@ app/
 deploy/
   wechat-bridge.service   # systemd 模板 / systemd template
   android/                # Termux 部署脚本与说明 / Termux scripts and docs
+apk/                      # Android 上报客户端源码（扫码绑定 + 定时上报）/ Android report client
 prompts/persona.txt        # 示例人格提示词 / Example persona prompt
 tests/test_bridge.py       # 桥接单元测试 / Bridge unit tests
 tests/test_web.py          # 控制台登录鉴权、配置脱敏与写操作测试 / Console auth, redaction, and action tests
@@ -157,6 +158,17 @@ sudo systemctl enable --now wechat-bridge
 见 `deploy/android/README.md`。Termux 方案适合个人设备测试；需要 7×24 稳定运行时，云服务器或 VPS 通常更可靠。
 
 See `deploy/android/README.md`. Termux is suitable for personal-device testing; a cloud server or VPS is usually more reliable for 24/7 operation.
+
+### Android 上报客户端 / Android report client
+
+`apk/` 是配套的安卓上报客户端：App 取本机 ANDROID_ID 与出口 IP 上报到服务端，支持在 Web 控制台「设备」页扫码一键绑定，也可在 App 内打开控制台 WebView。打包前需按 `apk/README.md` 填好服务器地址、上报令牌与网络安全配置。
+
+预编译的脱敏 debug 包（服务器地址占位、令牌留空，不含真实凭据）通过 GitHub Release 分发：
+
+- Release：https://github.com/y080205/wechat-clawbot-ark-bridge/releases/tag/v1.0.2-beta
+- APK：`yushu-bridge-v1.0.2-beta-debug.apk`
+
+The `apk/` client reports the device ANDROID_ID and outbound IP to the server, supports QR-code one-tap binding from the web console, and embeds a WebView to open the console. Prebuilt sanitized debug APKs are published on GitHub Release; fill in your own host and token before packaging.
 
 ## 常用命令 / CLI
 
@@ -265,7 +277,7 @@ All runtime state lives in `data/` and is excluded by `.gitignore`:
 | `history.json` | 各用户对话上下文 / Per-user conversation history |
 | `seen.json` | 已处理消息 ID，用于去重 / Processed message IDs for deduplication |
 | `cursor.json` | 长轮询偏移量 / Long-polling cursor |
-| `outbox.json` | 待处理消息、生成结果和气泡发送进度 / Pending messages, results, bubble progress |
+| `outbox.json` | 待处理消息、生成结果和气泡发送进度 / Pending replies and bubble progress |
 | `outbox_deadletter.json` | 连续失败消息诊断信息 / Diagnostics for repeatedly failed messages |
 | `usage.json` | 模型调用次数、token 和估算用量 / Call count, tokens, estimated usage |
 | `bridge.log` | 运行日志 / Runtime log |

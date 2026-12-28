@@ -243,6 +243,11 @@ def render_page() -> str:
     .file-dot { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
     .file-dot .dot { width: 8px; height: 8px; }
 
+    /* 扫码绑定 */
+    .bind-body { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+    #bind-qr { width: 180px; height: 180px; border-radius: 12px; background: #fff; padding: 8px; }
+    .bind-side { display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+
     /* 活动流 */
     .act-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); }
     .act-time { color: var(--muted); font-size: 12px; min-width: 158px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -549,10 +554,26 @@ def render_page() -> str:
           <h3 style="margin:0">访问设备登记</h3>
           <span class="spacer"></span>
           <span class="badge" id="device-summary">0 台 · 0 台已放行</span>
+          <button class="btn" id="device-bind">扫码绑定</button>
           <button class="btn ghost" id="device-refresh">刷新</button>
         </div>
         <div class="hint" style="margin:8px 0 12px">新设备上报后先进入待批准，在此批准后才会把其当前 IP 加入白名单；最多放行 5 台。设备标识为安卓 ANDROID_ID，重装或恢复出厂后会变化，需重新批准。</div>
         <div class="table-wrap"><table><thead><tr><th>设备标识</th><th>标签</th><th>状态</th><th>绑定 IP</th><th>最近上报</th><th>操作</th></tr></thead><tbody id="device-body"></tbody></table></div>
+        <div class="glass card" id="bind-card" style="margin-top:16px; display:none">
+          <div class="toolbar">
+            <h3 style="margin:0">扫码绑定新设备</h3>
+            <span class="spacer"></span>
+            <button class="btn ghost" id="bind-close">关闭</button>
+          </div>
+          <div class="bind-body">
+            <img id="bind-qr" alt="绑定二维码" />
+            <div class="bind-side">
+              <div>用手机 App 扫描左侧二维码，即可自动完成绑定。</div>
+              <div class="hint">二维码每 <span id="bind-countdown">20</span> 秒自动刷新，过期或截图均无法使用。</div>
+              <div class="hint" id="bind-status">等待扫码…</div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -806,6 +827,7 @@ def render_page() -> str:
     function switchTab(name) {
       currentTab = name;
       localStorage.setItem("activeTab", name);
+      if (name !== "devices") closeBind();
       document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x.dataset.tab === name));
       document.querySelectorAll(".panel").forEach((x) => x.classList.remove("active"));
       $("panel-" + name).classList.add("active");
@@ -1122,6 +1144,61 @@ def render_page() -> str:
       });
     }
     $("device-refresh").onclick = loadDevices;
+
+    // ---------- 扫码绑定 ----------
+    let bindTimer = null;
+    let bindDevTimer = null;
+    let bindCountdown = 20;
+    let bindSeen = 0;
+
+    async function refreshBindTicket() {
+      const d = await api("/api/bind-ticket", { method: "POST", body: {} });
+      $("bind-qr").src = d.qr_svg;
+      bindCountdown = d.expires_in;
+      $("bind-countdown").textContent = bindCountdown;
+    }
+
+    async function refreshBindDevices() {
+      const res = await api("/api/devices");
+      const items = res.items || [];
+      if (bindSeen > 0 && items.length > bindSeen) {
+        toast("新设备已绑定");
+        $("bind-status").textContent = "新设备已绑定 ✓";
+      }
+      bindSeen = items.length;
+      loadDevices();
+    }
+
+    function tickBind() {
+      bindCountdown--;
+      if (bindCountdown <= 0) {
+        refreshBindTicket().catch((e) => toast(e.message, true));
+        return;
+      }
+      $("bind-countdown").textContent = bindCountdown;
+    }
+
+    async function openBind() {
+      $("bind-card").style.display = "block";
+      try {
+        await refreshBindTicket();
+        const res = await api("/api/devices");
+        bindSeen = (res.items || []).length;
+      } catch (e) { toast(e.message, true); return; }
+      clearInterval(bindTimer);
+      clearInterval(bindDevTimer);
+      bindTimer = setInterval(tickBind, 1000);
+      bindDevTimer = setInterval(() => refreshBindDevices().catch(() => {}), 5000);
+    }
+
+    function closeBind() {
+      $("bind-card").style.display = "none";
+      clearInterval(bindTimer);
+      clearInterval(bindDevTimer);
+    }
+
+    $("device-bind").onclick = openBind;
+    $("bind-close").onclick = closeBind;
 
     async function showSessionDetail(raw) {
       try {

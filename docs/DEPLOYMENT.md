@@ -13,17 +13,18 @@
 安卓 APK (Yushu)
    │  ① 设备上报  HTTPS  :8081   Bearer <REPORT_TOKEN>
    │  ② 打开控制台 WebView  HTTPS :8080  会话 Cookie 登录
+   │  ③ 扫码绑定  HTTPS  :8081   POST /api/device-bind，凭一次性绑定票据
    ▼
 ECS / 服务器
    ├─ 主桥接进程 cli.py run        轮询微信 iLink → 调用方舟模型 → 回写 / 飞书转发
    ├─ Web 控制台 HTTP  :8080       会话 Cookie 鉴权，只读 + 受控写操作 API
-   └─ 设备上报 HTTP    :8081       独立端口，令牌鉴权，登记设备并回传配置
+   └─ 设备上报 HTTP    :8081       独立端口，令牌鉴权；绑定接口凭一次性票据
 ```
 
 | 端口 | 用途 | 鉴权方式 | 是否对外 |
 | --- | --- | --- | --- |
 | 8080 | Web 控制台页面与 JSON API | 会话 Cookie（`WEB_USER` / `WEB_PASSWORD` 登录） | 建议按来源 IP 白名单放行 |
-| 8081 | 安卓设备上报与配置下发 | `Authorization: Bearer <REPORT_TOKEN>` | 可全源放行，令牌即门槛 |
+| 8081 | 安卓设备上报与配置下发 | 上报接口 `Bearer <REPORT_TOKEN>`；绑定接口 `POST /api/device-bind` 凭 20 秒一次性票据 | 可全源放行，令牌/票据即门槛 |
 | 22 | SSH 运维 | 密钥或密码 | 按白名单 / 限速处理，勿对 0.0.0.0 裸奔 |
 
 > 8080 与 8081 共用同一套自签 TLS 证书（见第 5 节）。未配置 `TLS_CERT` / `TLS_KEY` 时这两个接口不启用 TLS，仅适合本机回环调试。
@@ -80,6 +81,7 @@ chmod 600 .env          # 仅所有者可读；.env 已在 .gitignore 中，不�
 | `WEB_PASSWORD` | 控制台登录密码；**留空 = 面板锁定不可登录** | 空 |
 | `REPORT_TOKEN` | 设备上报令牌，须与 APK 内一致 | 空 = 上报接口拒绝 |
 | `REPORT_PORT` | 设备上报端口 | `8081` |
+| `PUBLIC_HOST` | 扫码绑定二维码与绑定下发用的公网 IP / 域名；留空回退 `WEB_HOST` | 空 |
 | `TLS_CERT` / `TLS_KEY` | 自签证书 / 私钥路径 | 空 = 不启用 TLS |
 
 > 完整字段说明以仓库根目录 `.env.example` 内注释为准。任何凭据都不要写进源码、README 或截图。
@@ -194,6 +196,22 @@ openssl rand -base64 32     # 输出约 43 字符的随机串，复制到两侧
 
 > 仓库内的 `assets/report_token.txt` 是**空占位**（见第 8.3 节），真实令牌只存在于你的私有部署环境与最终安装包中。
 
+### 7.4 扫码绑定（免手工填令牌）
+
+除手工在打包前填 `report_token.txt` 外，设备也可在装好 App 后扫码一键绑定：
+
+1. 在 Web 控制台「设备」页点「扫码绑定」，后端 `POST /api/bind-ticket`（需登录会话）生成一张一次性票据，并渲染成二维码。
+2. APK 内点「扫码绑定」扫码，App 解析二维码内容 `{"v":1,"host":...,"rp":...,"t":票据}`，向 `:8081/api/device-bind` 提交 `ticket / device_id / label`（**不带** Bearer）。
+3. 服务端校验票据后直接把该设备登记为已放行，经 HTTPS 在响应里回传 `report_token`、`host`、`report_port`；App 把这些写入本地覆盖层（`SharedPreferences`），之后周期上报自动使用。
+4. 绑定成功后仍保留原手工上报流程；清除 App 数据即清掉本地覆盖层，回到打包出厂默认值。
+
+**安全模型：**
+
+- 票据只存进程内存，20 秒未使用自动清理；**一次性消费**，绑定成功或校验失败后立即作废，不可复用。
+- 二维码每 20 秒自动刷新一次，截图留存的旧票据到期即失效，不影响正常用户当场扫码。
+- 二维码内**只携带临时票据与对外地址**，不携带长期 `REPORT_TOKEN`；令牌只在绑定成功后经加密连接随响应下发。
+- 生成票据必须经过 Web 登录会话；绑定接口只凭票据本身鉴权。`PUBLIC_HOST` 必须填手机能访问到的公网地址，否则二维码里的地址不可达。
+
 ---
 
 ## 8. 安卓 APK 构建 / Android APK Build
@@ -211,9 +229,10 @@ openssl rand -base64 32     # 输出约 43 字符的随机串，复制到两侧
 apk/
 ├─ app/
 │  ├─ src/main/
-│  │  ├─ java/com/cangming/yushu/   # Kotlin：ApiClient / ConsoleActivity / DeviceId / MainActivity / ReportWorker
+│  │  ├─ java/com/cangming/yushu/   # Kotlin：ApiClient / LocalConfig / ConsoleActivity / DeviceId / MainActivity / ScanActivity / ReportWorker
 │  │  ├─ res/
-│  │  │  ├─ layout/                 # 控制台与主页布局
+│  │  │  ├─ layout/                 # 主页、控制台、扫码页布局
+│  │  │  ├─ drawable/                # 扫码框与扫描线动画资源
 │  │  │  ├─ raw/ca.crt              # 内置 CA 公钥（可入库）
 │  │  │  └─ xml/network_security_config.xml
 │  │  ├─ assets/
@@ -226,13 +245,15 @@ apk/
 └─ README.md / build.ps1
 ```
 
+> 扫码页 `ScanActivity` 为竖屏锁定，自带取景框与上下往返扫描线动画；相机权限在 `AndroidManifest.xml` 声明。
+
 ### 8.3 打包前必填的占位项
 
 | 文件 | 占位 | 填什么 |
 | --- | --- | --- |
 | `assets/config.properties` | `console_host=<服务器公网IP>` | 你的服务器公网 IP / 域名 |
 | `assets/config.properties` | `console_port` / `report_port` | 与服务端 `WEB_PORT` / `REPORT_PORT` 一致 |
-| `assets/report_token.txt` | 空文件 | 与服务端 `REPORT_TOKEN` 相同的令牌（第 7.2 节） |
+| `assets/report_token.txt` | 空文件 | 手工上报方式填与服务端 `REPORT_TOKEN` 相同的令牌；扫码绑定方式可留空，绑定成功后由服务端经 HTTPS 下发并写入本地 |
 | `res/xml/network_security_config.xml` | `<domain>` | 与 `console_host` 相同的 IP / 域名 |
 | `res/raw/ca.crt` | 占位 | 替换为第 5.1 节生成的 `ca.crt` 公钥 |
 
@@ -257,10 +278,11 @@ gradle assembleDebug
 
 ## 9. 设备登记流程 / Device Registration
 
-1. 服务端起好上报接口（`REPORT_TOKEN`、端口、TLS 就绪）。
-2. APK 启动后 `ReportWorker` 携带设备标识、出口 IP、令牌周期性上报到 `:8081`。
-3. 服务端 `device_registry` 登记 / 更新设备，记录首末上报时间、IP、状态；Web 控制台「设备管理」页可见。
-4. 服务端可向已登记设备回传配置；令牌不匹配、IP 不在白名单（若启用）会被拒绝并记入日志。
+1. 服务端起好上报接口（`REPORT_TOKEN`、端口、TLS、`PUBLIC_HOST` 就绪）。
+2. **扫码绑定路径**：Web 控制台生成一次性二维码，App 扫码提交票据；服务端校验通过后直接登记为已放行，并在响应里回传令牌与地址（第 7.4 节）。
+3. **手工上报路径**：APK 启动后 `ReportWorker` 携带设备标识、出口 IP、令牌周期性上报到 `:8081`；新设备默认待批准，需在 Web 控制台放行。
+4. 服务端 `device_registry` 登记 / 更新设备，记录首末上报时间、IP、状态；Web 控制台「设备管理」页可见。
+5. 服务端可向已登记设备回传配置；令牌不匹配、IP 不在白名单（若启用）会被拒绝并记入日志。
 
 ---
 
@@ -272,6 +294,9 @@ gradle assembleDebug
 | 输入正确账号密码登录无反应 | WebView 是否开启 JS 与 DOM 存储、Cookie 是否允许；后端会话接口是否返回 200；查看 `data/bridge.log` |
 | 登录返回 `unauthorized` | `WEB_USER` / `WEB_PASSWORD` 与 `.env` 是否一致；面板是否因密码为空被锁定 |
 | 上报失败、设备列表为空 | 两端 `REPORT_TOKEN` 是否一致；8081 是否放行；CA 是否被 APK 信任；`config.properties` 地址端口是否正确 |
+| 扫码提示绑定码无效 / 已过期 | 票据 20 秒有效且一次性，截图旧码不可用；在控制台重新生成二维码后当场扫码 |
+| 扫码后连接失败 | `PUBLIC_HOST` 是否为公网可达地址；8081 是否放行；CA 是否被 APK 信任；二维码内端口是否为 `REPORT_PORT` |
+| 扫码无法识别 / 打不开相机 | 系统设置里是否授予 App 相机权限；确认二维码清晰、光线充足 |
 | 模型不回复 | `ARK_API_KEY` / `ARK_MODEL` 是否填对；`ALLOW_USER_IDS` 是否包含当前用户；`MOCK` 是否被误开 |
 
 查看日志：`data/bridge.log`、`data/keepalive.out`；审计记录在控制台「审计」页导出。

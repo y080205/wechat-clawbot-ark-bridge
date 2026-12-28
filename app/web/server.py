@@ -10,7 +10,7 @@ import os
 import secrets
 import ssl
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,7 +18,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from ..config import Settings
-from . import actions, device_registry, overviews
+from . import actions, bind, device_registry, overviews
 from .auth import COOKIE_NAME, SESSION_TTL_SECONDS, SessionStore, parse_cookies, verify_login
 from .pages import render_page
 
@@ -220,6 +220,11 @@ class _Handler(BaseHTTPRequestHandler):
             elif route == "/api/devices/remove":
                 device_registry.remove_device(self.settings.state_dir, body.get("device_id", ""))
                 self._send_json({"ok": True})
+            elif route == "/api/bind-ticket":
+                public_host = self.settings.public_host or self.settings.web_host
+                self._send_json(
+                    bind.issue_ticket(public_host, self.settings.report_port)
+                )
             else:
                 self._send_json({"error": "not_found"}, HTTPStatus.NOT_FOUND)
         except actions.ActionError as exc:
@@ -292,6 +297,9 @@ class _ReportHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "not_found"}, HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
+        if _route(self.path) == "/api/device-bind":
+            self._handle_bind()
+            return
         if _route(self.path) != "/api/device-report":
             self._send_json({"error": "not_found"}, HTTPStatus.NOT_FOUND)
             return
@@ -316,6 +324,34 @@ class _ReportHandler(BaseHTTPRequestHandler):
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
 
+    def _handle_bind(self) -> None:
+        if not self.settings.report_token:
+            self._send_json({"error": "上报接口未启用"}, HTTPStatus.SERVICE_UNAVAILABLE)
+            return
+        body = self._read_body()
+        remote_ip = self.client_address[0] if self.client_address else ""
+        try:
+            result = bind.consume_ticket(
+                self.settings.state_dir,
+                body.get("ticket", ""),
+                body.get("device_id", ""),
+                body.get("label", ""),
+                remote_ip,
+            )
+            # 仅放行成功才下发长期上报令牌；名额满/被拒不下发。
+            if result.get("status") == "approved":
+                result["report_token"] = self.settings.report_token
+            self._send_json(result)
+        except bind.BindError as exc:
+            self._send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+        except device_registry.RegistryError as exc:
+            self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+        except Exception as exc:  # noqa: BLE001
+            self._send_json(
+                {"error": f"内部错误：{type(exc).__name__}"},
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+
 
 @dataclass
 class WebServer:
@@ -323,9 +359,17 @@ class WebServer:
     report: ThreadingHTTPServer | None
     host: str
     port: int
+    _console_thread: threading.Thread | None = None
     _report_thread: threading.Thread | None = None
+    _stop_event: threading.Event = field(default_factory=threading.Event)
 
     def start(self) -> None:
+        # 控制台与设备上报接口都在后台线程服务；主线程由 serve_forever() 阻塞等待，
+        # 不再二次 accept 同一监听套接字，避免多线程竞争。
+        self._console_thread = threading.Thread(
+            target=self.console.serve_forever, daemon=True
+        )
+        self._console_thread.start()
         if self.report is not None:
             self._report_thread = threading.Thread(
                 target=self.report.serve_forever, daemon=True
@@ -333,16 +377,18 @@ class WebServer:
             self._report_thread.start()
 
     def serve_forever(self) -> None:
-        self.console.serve_forever()
+        self._stop_event.wait()
 
     def close(self) -> None:
+        self._stop_event.set()
         for httpd in (self.console, self.report):
             if httpd is None:
                 continue
             httpd.shutdown()
             httpd.server_close()
-        if self._report_thread and self._report_thread.is_alive():
-            self._report_thread.join(timeout=2)
+        for t in (self._console_thread, self._report_thread):
+            if t and t.is_alive():
+                t.join(timeout=2)
 
 
 def _wrap_tls(httpd: ThreadingHTTPServer, cert: str, key: str) -> None:

@@ -81,6 +81,8 @@ class Settings:
     web_port: int = 8080
     web_user: str = "admin"
     web_password: str = ""
+    # 对外访问地址（二维码/绑定下发使用）；留空时回退 web_host。
+    public_host: str = ""
     # 设备上报接口（独立端口，令牌鉴权）与自签 TLS 证书路径。
     report_token: str = ""
     report_port: int = 8081
@@ -263,6 +265,7 @@ def get_settings() -> Settings:
         web_port=int(web_port),
         web_user=os.environ.get("WEB_USER", "admin").strip() or "admin",
         web_password=os.environ.get("WEB_PASSWORD", "").strip(),
+        public_host=os.environ.get("PUBLIC_HOST", "").strip(),
         report_token=env.get("REPORT_TOKEN", "").strip(),
         report_port=int(report_port),
         tls_cert=env.get("TLS_CERT", "").strip(),

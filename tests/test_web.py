@@ -13,6 +13,19 @@ from app.config import Settings
 from app.store import Account, load_account, read_json, save_account, write_json
 from app.usage import record_usage
 from app.web import create_server
+from app.web import bind, device_registry
+
+
+@pytest.fixture(autouse=True)
+def _mock_ipset(monkeypatch):
+    """测试环境没有 ipset 命令；白名单规则操作全部空跑，行为与有 ipset 时一致。"""
+
+    class _FakeResult:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(device_registry, "_ipset", lambda *a, **k: _FakeResult())
 
 
 def _make_settings(tmp_path: Path, **overrides) -> Settings:
@@ -79,11 +92,12 @@ def _seed_state(tmp_path: Path) -> None:
 
 
 def _port(server) -> int:
-    return server.httpd.server_address[1]
+    return server.console.server_address[1]
 
 
-def _call(server, path, method="GET", body=None, cookie=None):
-    url = f"http://127.0.0.1:{_port(server)}{path}"
+def _call(server, path, method="GET", body=None, cookie=None, port=None):
+    target_port = port or _port(server)
+    url = f"http://127.0.0.1:{target_port}{path}"
     req = urllib.request.Request(url, method=method)
     if body is not None:
         req.data = json.dumps(body).encode("utf-8")
@@ -114,7 +128,7 @@ def test_unknown_api_requires_login(tmp_path):
         status, _, _ = _call(server, "/api/status")
         assert status == 401
         status, body, _ = _call(server, "/")
-        assert status == 200 and "WeChat Bridge Console" in body
+        assert status == 200 and "鱼书" in body
     finally:
         server.close()
 
@@ -456,5 +470,84 @@ def test_reset_all_history_clears_everyone(tmp_path):
         assert status == 200
         assert json.loads(body)["sessions"] == 2
         assert read_json(tmp_path / "history.json", {}) == {}
+    finally:
+        server.close()
+
+
+def _report_port(server) -> int:
+    return server.report.server_address[1]
+
+
+def test_bind_ticket_requires_login(tmp_path):
+    settings = _make_settings(
+        tmp_path, report_token="test-token", public_host="203.0.11.10", report_port=0
+    )
+    server = create_server(settings)
+    server.start()
+    try:
+        status, _, _ = _call(server, "/api/bind-ticket", method="POST")
+        assert status == 401
+    finally:
+        server.close()
+
+
+def test_bind_flow_consumes_ticket_once_and_delivers_token(tmp_path):
+    settings = _make_settings(
+        tmp_path, report_token="test-token", public_host="203.0.11.10", report_port=0
+    )
+    server = create_server(settings)
+    server.start()
+    try:
+        cookie = _login(server)
+        status, body, _ = _call(server, "/api/bind-ticket", method="POST", cookie=cookie)
+        assert status == 200
+        ticket_data = json.loads(body)
+        ticket = ticket_data["ticket"]
+        assert ticket_data["host"] == "203.0.11.10"
+        assert "report_port" in ticket_data
+        assert ticket_data["qr_svg"].startswith("data:")
+
+        rport = _report_port(server)
+        # 缺少有效票据 → 401
+        status, _, _ = _call(
+            server, "/api/device-bind", method="POST",
+            body={"device_id": "android-id-0001", "label": "Pixel"}, port=rport,
+        )
+        assert status == 401
+
+        # 正常绑定 → approved，仅此时下发长期令牌
+        status, body, _ = _call(
+            server, "/api/device-bind", method="POST",
+            body={"ticket": ticket, "device_id": "android-id-0001", "label": "Pixel"},
+            port=rport,
+        )
+        assert status == 200
+        result = json.loads(body)
+        assert result["status"] == "approved"
+        assert result["report_token"] == "test-token"
+        assert result["host"] == "203.0.11.10"
+
+        # 票据一次性：二次使用 → 401
+        status, _, _ = _call(
+            server, "/api/device-bind", method="POST",
+            body={"ticket": ticket, "device_id": "android-id-0001", "label": "Pixel"},
+            port=rport,
+        )
+        assert status == 401
+
+        # 伪造票据 → 401
+        status, _, _ = _call(
+            server, "/api/device-bind", method="POST",
+            body={"ticket": "forged-ticket-xxxx", "device_id": "android-id-0001"},
+            port=rport,
+        )
+        assert status == 401
+
+        # 原上报接口仍要求 Bearer，不能凭票据访问
+        status, _, _ = _call(
+            server, "/api/device-report", method="POST",
+            body={"device_id": "android-id-0001"}, port=rport,
+        )
+        assert status == 401
     finally:
         server.close()

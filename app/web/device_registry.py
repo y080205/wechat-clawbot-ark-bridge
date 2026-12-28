@@ -146,6 +146,53 @@ def remove_device(state_dir: Path, device_id: str) -> None:
         drop_ip(str(item.get("bound_ip", "")))
 
 
+def register_approved_device(
+    state_dir: Path,
+    device_id: str,
+    label: str,
+    remote_ip: str,
+) -> dict[str, Any]:
+    """扫码绑定：票据校验通过后直接登记为已放行，并把当前 IP 加入白名单。"""
+    device_id = _validate_device_id(device_id)
+    label = (label or "").strip()[:64]
+    if not remote_ip:
+        raise RegistryError("缺少来源 IP")
+    now = time.time()
+    with _LOCK:
+        data = _load(state_dir)
+        devices = data["devices"]
+        item = devices.get(device_id)
+        if item is None:
+            if _approved_count(devices) >= MAX_APPROVED:
+                return {
+                    "status": "rejected",
+                    "reason": "登记名额已满",
+                    "device_id": device_id,
+                    "ip": remote_ip,
+                }
+            devices[device_id] = {
+                "label": label,
+                "approved": True,
+                "bound_ip": remote_ip,
+                "first_seen_at": now,
+                "last_seen_at": now,
+            }
+        else:
+            item["last_seen_at"] = now
+            if label:
+                item["label"] = label
+            item["bound_ip"] = remote_ip
+            item["approved"] = True
+        _save(state_dir, data)
+        allow_ip(remote_ip)
+        return {
+            "status": "approved",
+            "reason": "已放行",
+            "device_id": device_id,
+            "ip": remote_ip,
+        }
+
+
 def report_device(
     state_dir: Path,
     device_id: str,

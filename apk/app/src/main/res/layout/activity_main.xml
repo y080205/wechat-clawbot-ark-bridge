@@ -65,9 +65,25 @@
         android:layout_marginTop="12dp"
         android:text="重新上报" />
 
+    <Button
+        android:id="@+id/bind_scan"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="扫码绑定" />
+
+    <TextView
+        android:id="@+id/bind_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="—"
+        android:textSize="13sp" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="新设备首次打开后需在 Web 后台「设备」页批准；最多放行 5 台。"
+        android:layout_marginTop="8dp"
+        android:text="扫码绑定：在 Web 控制台「设备」页生成二维码，用本 App 扫码即可自动放行；也可保留手动上报流程。"
         android:textSize="12sp" />
 </LinearLayout>

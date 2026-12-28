@@ -1,3 +1,10 @@
+<p align="center">
+  <img src="docs/logo/cangming-brand.png" alt="沧溟" height="72" />
+  <img src="docs/logo/yushu-project.png" alt="鱼书" height="72" hspace="16" />
+</p>
+
+<p align="center"><strong>沧溟 · 鱼书</strong></p>
+
 # wechat-clawbot-ark-bridge
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
@@ -281,6 +288,14 @@ Tests cover configuration loading, iLink authentication, Feishu signing, image d
   Please use GitHub Issues for deployment questions, feature requests, and bug reports.
 - 提交 Issue 时请附上运行环境、复现步骤和脱敏后的日志；不要贴 API Key、token、Webhook、账号密码或聊天记录。
   When opening an issue, include your runtime environment, reproduction steps, and redacted logs. Do not paste API keys, tokens, webhooks, passwords, or chat records.
+
+## 品牌 / Brand
+
+- 母品牌 / Parent brand：**沧溟（Cangming）**——取沧溟海阔、百川所归之意，作为后续多个个人项目的统一品牌。
+  Parent brand: **Cangming** — an umbrella name for upcoming personal projects.
+- 子项目 / Sub-project：**鱼书（Yushu）**——“鱼书”为古时书信代称，对应本项目在微信与模型之间传递消息的桥接定位。
+  Sub-project: **Yushu** — a classical term for a letter, matching this message-bridging role.
+- 本仓库即「沧溟 · 鱼书」。This repository is *Cangming · Yushu*.
 
 ## 作者 / Author
 

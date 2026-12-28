@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <!-- 相机预览 -->
+    <com.journeyapps.barcodescanner.DecoratedBarcodeView
+        android:id="@+id/zxing_barcode_scanner"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- 四周遮罩（中间取景框镂空） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/scan_mask" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="230dp"
+            android:orientation="horizontal">
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@color/scan_mask" />
+
+            <!-- 取景框 -->
+            <FrameLayout
+                android:id="@+id/scan_frame"
+                android:layout_width="230dp"
+                android:layout_height="match_parent">
+
+                <!-- 四角 L 形 -->
+                <View
+                    android:layout_width="26dp"
+                    android:layout_height="3dp"
+                    android:background="@color/scan_green"
+                    android:layout_gravity="top|start" />
+                <View
+                    android:layout_width="3dp"
+                    android:layout_height="26dp"
+                    android:background="@color/scan_green"
+                    android:layout_gravity="top|start" />
+                <View
+                    android:layout_width="26dp"
+                    android:layout_height="3dp"
+                    android:background="@color/scan_green"
+                    android:layout_gravity="top|end" />
+                <View
+                    android:layout_width="3dp"
+                    android:layout_height="26dp"
+                    android:background="@color/scan_green"
+                    android:layout_gravity="top|end" />
+                <View
+                    android:layout_width="26dp"
+                    android:layout_height="3dp"
+                    android:background="@color/scan_green"
+                    android:layout_gravity="bottom|start" />
+                <View
+                    android:layout_width="3dp"
+                    android:layout_height="26dp"
+                    android:background="@color/scan_green"
+                    android:layout_gravity="bottom|start" />
+                <View
+                    android:layout_width="26dp"
+                    android:layout_height="3dp"
+                    android:background="@color/scan_green"
+                    android:layout_gravity="bottom|end" />
+                <View
+                    android:layout_width="3dp"
+                    android:layout_height="26dp"
+                    android:background="@color/scan_green"
+                    android:layout_gravity="bottom|end" />
+
+                <!-- 扫描线 -->
+                <View
+                    android:id="@+id/scan_line"
+                    android:layout_width="match_parent"
+                    android:layout_height="3dp"
+                    android:layout_marginHorizontal="10dp"
+                    android:background="@drawable/scan_line"
+                    android:layout_gravity="top|center_horizontal" />
+            </FrameLayout>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@color/scan_mask" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/scan_mask" />
+    </LinearLayout>
+
+    <!-- 提示文案 -->
+    <TextView
+        android:id="@+id/scan_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="40dp"
+        android:text="将二维码放入框内，即可自动扫描"
+        android:textColor="@color/scan_text"
+        android:textSize="14sp"
+        android:alpha="0.85" />
+
+    <!-- 关闭按钮 -->
+    <TextView
+        android:id="@+id/scan_close"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="top|start"
+        android:layout_marginLeft="12dp"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:text="✕"
+        android:textColor="@color/scan_text"
+        android:textSize="20sp"
+        android:alpha="0.9" />
+
+</FrameLayout>

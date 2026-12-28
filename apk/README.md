@@ -1,7 +1,8 @@
 # 鱼书 · 控制台客户端（Android）
 
 配合服务端 Web 控制台使用：App 启动后把本机 ANDROID_ID 和当前出口 IP 上报到服务器，
-经 Web 后台批准后放行；App 内可直接打开控制台 WebView。
+经 Web 后台批准后放行；也可在控制台「设备」页生成绑定二维码，用 App 扫码一键绑定。
+App 内可直接打开控制台 WebView。
 
 ## 一、前置环境
 
@@ -34,6 +35,7 @@ console_port=8080
 两端令牌必须完全一致，否则上报接口返回 `401 unauthorized`。
 
 > 令牌是编译进 APK 的，可被反编译提取；轮换令牌后必须重新打包安装。
+> 扫码绑定成功后，服务端下发的长期上报令牌会写入本地覆盖层，优先于本文件。
 
 ### 3. 网络安全配置：`app/src/main/res/xml/network_security_config.xml`
 
@@ -81,15 +83,25 @@ $env:PATH = "$env:JAVA_HOME\bin;" + $env:PATH
 2. 立即上报一次，之后 WorkManager 每 15 分钟定时上报；点「重新上报」可手动触发。
 3. 服务端返回 `approved`（已放行）/ `pending`（待批准）/ `rejected`（未放行）。
 4. 新设备先登记为待批准，在 Web 控制台「设备」页批准后才放行。
-5. 「打开控制台」在 WebView 内加载 `https://<host>:8080/`，仍需输入 Web 用户名密码。
+5. **扫码绑定（推荐）**：在 Web 控制台「设备」页生成绑定二维码，App 点「扫码绑定」对准二维码即可。二维码内容为 `{"v":1,"host":...,"rp":...,"t":...}`；票据 20 秒有效、一次性消费，页面上二维码每 20 秒自动刷新，截图无法复用。绑定放行成功后，服务端下发长期上报令牌并写入本地覆盖层。
+6. 「打开控制台」在 WebView 内加载 `https://<host>:8080/`，仍需输入 Web 用户名密码。
 
 ## 五、上报接口协议
+
+### 上报登记
 
 - `POST https://<host>:8081/api/device-report`
 - Header：`Authorization: Bearer <report_token>`
 - Body：`{"device_id": "<ANDROID_ID>", "label": "<机型>"}`
 - 响应：`{"status":"approved|pending|rejected","reason":"...","ip":"...","device_id":"..."}`
 - 服务端只取 TCP 连接的真实出口 IP，不信任客户端上报的 IP 字段。
+
+### 扫码绑定
+
+- `POST https://<host>:8081/api/device-bind`（免 Bearer，凭一次性票据）
+- Body：`{"ticket": "<绑定票据>", "device_id": "<ANDROID_ID>", "label": "<机型>"}`
+- 放行成功响应：`{"status":"approved","reason":"...","ip":"...","report_token":"<长期令牌>"}`
+- 票据无效/过期返回 `401`；绑定被拒绝返回 `400`；服务端未配置令牌返回 `503`。
 
 ## 六、安全提示与已知限制
 
@@ -98,6 +110,7 @@ $env:PATH = "$env:JAVA_HOME\bin;" + $env:PATH
 - **自签证书**：系统浏览器打开控制台会有证书警告；App 内 WebView 因内置 CA 不报警。更换服务器证书后，需把新 `ca.crt` 替换进 `res/raw/` 并重新打包。
 - **保活**：部分 ROM（如 OPPO/ColorOS）需在系统设置里给本应用开启「自启动」「无限制后台」，否则定时上报可能被系统杀掉。
 - **安全组**：上报端口 8081 需要在云厂商控制台安全组入方向放行 TCP 8081，否则公网访问会被边缘网关拦截。
+- **扫码权限**：扫码需相机权限；首次进入扫码页系统会申请，拒绝后无法扫码，但不影响手动上报。
 
 ## 七、仓库内不包含的内容
 
